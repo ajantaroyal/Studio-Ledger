@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Studio Ledger</title>
+<meta name="claude:search" content="A payment tracker app for a photography business. Record client bookings, packages and advances, and photographer vendor work and payments, with pending balances totalled on a summary screen.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#f5f6f8;--c:#fff;--t:#17202b;--m:#667085;--l:#d9dee5;--a:#1f4e78;--on:#fff;--r:#b42318;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#11151b;--c:#1b212a;--t:#eef1f5;--m:#9aa5b5;--l:#323b48;--a:#8ec1ee;--on:#0d1a26;--r:#ff9b91;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#11151b;--c:#1b212a;--t:#eef1f5;--m:#9aa5b5;--l:#323b48;--a:#8ec1ee;--on:#0d1a26;--r:#ff9b91;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:16px}h1{font-size:22px;color:var(--a)}h2{font-size:16px;margin:20px 0 8px}
+nav{display:flex;gap:8px;margin-bottom:12px}
+button{font:inherit;padding:8px 14px;border:1px solid var(--a);border-radius:8px;background:none;color:var(--a);cursor:pointer}
+button.on{background:var(--a);color:var(--on)}button:disabled{opacity:.5}
+.card{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:12px;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+label{font-size:12px;color:var(--m);display:block}
+input,textarea,select{width:100%;font:inherit;padding:8px;border:1px solid var(--l);border-radius:6px;background:var(--c);color:var(--t)}
+small{color:var(--m)}b.due{color:var(--r)}#msg{color:var(--r)}
+</style></head><body><main>
+<h1>Studio Ledger</h1><nav id="nav"></nav><div id="msg" role="status"></div><div id="view">Loading…</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>Number(v)||0, rs=n=>(n<0?'-':'')+'₹'+Math.abs(n).toLocaleString('en-IN');
+const F={c:[['name','Party Name'],['phone','Contact No.'],['event','Event'],['date','Event Date','date'],['loc','Location'],['req','Requirements','area'],['rem','Special Remarks','area'],['pack','Package Amount (₹)','number'],['travel','Travelling (₹)','number'],['other','Other Expenses (₹)','number']],v:[['name','Vendor Name'],['phone','Contact No.']]};
+const W=[['client','Client Name'],['date','Event Date','date'],['service','Service Provided'],['amt','Cost (₹)','number']];
+const P=[['date','Payment Date','date'],['mode','Mode','mode'],['amt','Amount (₹)','number'],['note','Remarks']];
+let data=[],tab='s',cur=null,col=null,ready=false,armed='';
+const total=x=>x.type==='c'?num(x.pack)+num(x.travel)+num(x.other):(x.work||[]).reduce((a,w)=>a+num(w.amt),0);
+const paid=x=>(x.pays||[]).reduce((a,p)=>a+num(p.amt),0);
+function field([k,l,t],val,id){
+ const a=`id="${id}"`;
+ const el=t==='area'?`<textarea ${a}>${esc(val)}</textarea>`:t==='mode'?`<select ${a}>${['UPI','Cash','Bank Transfer','Cheque','Card'].map(o=>`<option${o===val?' selected':''}>${o}</option>`).join('')}</select>`:`<input ${a} type="${t||'text'}" value="${esc(val)}">`;
+ return `<div><label for="${id}">${l}</label>${el}</div>`;
+}
+const btn=(act,text,extra='')=>`<button data-act="${act}" ${extra}>${text}</button>`;
+function item(x){const d=total(x)-paid(x);return `<div class="card row"><div><strong>${esc(x.name||'Unnamed')}</strong><br><small>${esc(x.type==='c'?[x.event,x.date].filter(Boolean).join(' · '):'Vendor')}<br>Total ${rs(total(x))} · Paid ${rs(paid(x))}</small></div><div><b class="${d>0?'due':''}">${rs(d)}</b> pending<br>${btn('open','Open',`data-id="${esc(x.id)}"`)}</div></div>`}
+function list(key,rows,cols){
+ return rows.map((r,i)=>`<div class="card grid">${cols.map(c=>`<div><label>${c[1]}</label>${esc(c[2]==='number'?rs(num(r[c[0]])):r[c[0]])||'—'}</div>`).join('')}<div>${btn('del',armed===key+i?'Tap to confirm':'Remove',`data-key="${key}" data-i="${i}"`)}</div></div>`).join('');
+}
+const addForm=(key,cols,title)=>`<div class="card"><div class="grid">${cols.map(c=>field(c,c[2]==='mode'?'UPI':'',key+'_'+c[0])).join('')}</div><p>${btn('add',title,`data-key="${key}"`)}</p></div>`;
+function render(){
+ $('nav').innerHTML=[['s','Summary'],['c','Clients'],['v','Vendors']].map(([k,l])=>btn('tab',l,`data-t="${k}" class="${tab===k?'on':''}"`)).join('');
+ if(!ready)return;
+ let h='';
+ if(cur){
+  const d=total(cur)-paid(cur);
+  h=btn('back','← Back')+`<h2>${cur.type==='c'?'Booking details':'Vendor details'}</h2><div class="card grid">${F[cur.type].map(f=>field(f,cur[f[0]],'f_'+f[0])).join('')}</div>${btn('save','Save details','class="on"')}
+  <div class="card row" style="margin-top:12px"><span>Total <b>${rs(total(cur))}</b></span><span>Paid <b>${rs(paid(cur))}</b></span><span>Pending <b class="${d>0?'due':''}">${rs(d)}</b></span></div>`;
+  if(cur.type==='v')h+='<h2>Work done</h2>'+list('work',cur.work,W)+addForm('work',W,'Add work');
+  h+=`<h2>Payments ${cur.type==='c'?'received':'made'}</h2>`+list('pays',cur.pays,P)+addForm('pays',P,'Add payment')+btn('remove',armed==='all'?'Tap again to delete':'Delete this record');
+ }else if(tab==='s'){
+  const sum=t=>data.filter(x=>x.type===t).reduce((a,x)=>a+total(x)-paid(x),0);
+  h=`<div class="grid"><div class="card">To receive from clients<h2>${rs(sum('c'))}</h2></div><div class="card">To pay vendors<h2>${rs(sum('v'))}</h2></div></div><h2>Pending balances</h2>`+(data.filter(x=>total(x)!==paid(x)).map(item).join('')||'<small>Nothing pending. Add a client or vendor from the tabs.</small>');
+ }else{
+  h=btn('new',tab==='c'?'+ New client':'+ New vendor','class="on"')+'<p></p>'+(data.filter(x=>x.type===tab).map(item).join('')||'<small>No records yet.</small>');
+ }
+ $('view').innerHTML=h;
+}
+const read=()=>{if(cur)F[cur.type].forEach(([k])=>{const e=$('f_'+k);if(e)cur[k]=e.value})};
+async function save(){
+ if(!cur.name.trim()){$('msg').textContent='Enter a name first.';return}
+ const {id,...body}=cur,i=data.findIndex(x=>x.id===id),copy=JSON.parse(JSON.stringify(cur));
+ i<0?data.push(copy):data[i]=copy;
+ $('msg').textContent='Saving…';
+ try{if(col)await col.doc(id).set(body);$('msg').textContent=col?'Saved.':'Not saved permanently in this view.'}
+ catch(e){$('msg').textContent='Could not save. Check your connection and tap Save details again.'}
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b||!ready&&b.dataset.act!=='tab')return;
+ const {act,t,id,key,i}=b.dataset;$('msg').textContent='';
+ if(act!=='tab'&&act!=='back')read();
+ const arm=k=>{if(armed===k){armed='';return true}armed=k;return false};
+ if(act==='tab'){tab=t;cur=null}
+ else if(act==='back')cur=null;
+ else if(act==='new')cur={id:Date.now().toString(36),type:tab,name:'',work:[],pays:[]};
+ else if(act==='open')cur=JSON.parse(JSON.stringify(data.find(x=>x.id===id)));
+ else if(act==='save')await save();
+ else if(act==='add'){
+  const cols=key==='work'?W:P,row={};cols.forEach(c=>row[c[0]]=$(key+'_'+c[0]).value);
+  if(!cur.name.trim())$('msg').textContent='Enter a name first.';
+  else if(!(num(row.amt)>0))$('msg').textContent='Enter an amount above zero.';
+  else{cur[key].push(row);await save()}
+ }
+ else if(act==='del'){if(arm(key+i)){cur[key].splice(+i,1);await save()}}
+ else if(act==='remove'&&arm('all')){
+  try{if(col)await col.doc(cur.id).delete();data=data.filter(x=>x.id!==cur.id);cur=null}
+  catch(err){$('msg').textContent='Could not delete. Try again.'}
+ }
+ render();
+});
+render();
+(async()=>{
+ const local=()=>{ready=true;$('msg').textContent='Storage is unavailable here: entries will be lost on closing.';render()};
+ try{
+  const db=await window.claude?.use('db'),user=await window.claude?.use('user'),uid=await user?.id();
+  if(!db||!uid)return local();
+  col=db.collection('data/users/'+uid);
+  col.onSnapshot(s=>{
+   if(!ready&&s.metadata?.fromCache&&!s.docs.length)return;
+   data=s.docs.map(d=>({...d.data(),id:d.id}));
+   const first=!ready;ready=true;if(first||!cur)render();
+  },()=>{$('msg').textContent='Could not load your records. Please reopen the app.'});
+ }catch(e){local()}
+})();
+</script></body></html>
